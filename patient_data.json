@@ -1,0 +1,91 @@
+{
+  "patients": [
+    {
+      "patient_id": 1,
+      "personal_info": {
+        "name": "محمد السيد عبدالله",
+        "age": 68,
+        "gender": "male",
+        "blood_type": "A+",
+        "phone": "01012345678",
+        "address": "القاهرة، شارع الهرم"
+      },
+      "medical_history": {
+        "chronic_diseases": "ضغط دم مرتفع، سكري نوع ٢",
+        "allergies": "حساسية من البنسيلين",
+        "last_visit_date": "2025-05-10",
+        "notes": "يتابع مع دكتور قلب كل ٣ أشهر"
+      },
+      "smartwatch_readings": {
+        "heart_rate": 88,
+        "spo2": 96,
+        "temperature": 37.1,
+        "fall_detected": false,
+        "last_updated": "2025-06-10T08:30:00"
+      },
+      "nurse_request": {
+        "status": "none",
+        "requested_at": null,
+        "service_type": null
+      }
+    },
+    {
+      "patient_id": 2,
+      "personal_info": {
+        "name": "فاطمة أحمد حسن",
+        "age": 72,
+        "gender": "female",
+        "blood_type": "B-",
+        "phone": "01098765432",
+        "address": "الجيزة، حي الدقي"
+      },
+      "medical_history": {
+        "chronic_diseases": "أمراض قلب، هشاشة عظام",
+        "allergies": "لا يوجد",
+        "last_visit_date": "2025-04-22",
+        "notes": "تأخذ مضادات تخثر — مراقبة دقيقة مطلوبة"
+      },
+      "smartwatch_readings": {
+        "heart_rate": 102,
+        "spo2": 94,
+        "temperature": 38.2,
+        "fall_detected": false,
+        "last_updated": "2025-06-10T09:00:00"
+      },
+      "nurse_request": {
+        "status": "pending",
+        "requested_at": "2025-06-10T07:45:00",
+        "service_type": "قياس ضغط وسكر"
+      }
+    },
+    {
+      "patient_id": 3,
+      "personal_info": {
+        "name": "حسن إبراهيم نصر",
+        "age": 55,
+        "gender": "male",
+        "blood_type": "O+",
+        "phone": "01155554444",
+        "address": "الإسكندرية، سيدي جابر"
+      },
+      "medical_history": {
+        "chronic_diseases": "ربو، خمول غدة درقية",
+        "allergies": "حساسية من الأسبرين",
+        "last_visit_date": "2025-06-01",
+        "notes": "يستخدم بخاخ تنفسي عند الحاجة"
+      },
+      "smartwatch_readings": {
+        "heart_rate": 75,
+        "spo2": 98,
+        "temperature": 36.8,
+        "fall_detected": false,
+        "last_updated": "2025-06-10T08:55:00"
+      },
+      "nurse_request": {
+        "status": "none",
+        "requested_at": null,
+        "service_type": null
+      }
+    }
+  ]
+}

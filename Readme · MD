@@ -1,0 +1,563 @@
+# 🏥 SAHA AI — المساعد الطبي الذكي لكبار السن v4.0
+
+> نظام ذكاء اصطناعي متكامل لرعاية كبار السن: محادثة ذكية، مراقبة صحية فورية، تنبيهات طوارئ، واقتراح ممرض منزلي.
+> **v4.0 — معمارية مستقلة عن قاعدة البيانات، تعتمد كلياً على `patient_data.json`.**
+
+---
+
+## 📑 جدول المحتويات
+
+- [نظرة عامة](#نظرة-عامة)
+- [ما الجديد في v4.0](#ما-الجديد-في-v40)
+- [هيكل المشروع](#هيكل-المشروع)
+- [متطلبات التشغيل](#متطلبات-التشغيل)
+- [متغيرات البيئة](#متغيرات-البيئة)
+- [تشغيل المشروع](#تشغيل-المشروع)
+- [شرح الملفات التقني](#شرح-الملفات-التقني)
+- [هيكل patient_data.json](#هيكل-patient_datajson)
+- [الـ API Endpoints](#الـ-api-endpoints)
+- [نظام التقييم](#نظام-التقييم)
+- [منطق الطوارئ](#منطق-الطوارئ)
+- [الدقة المتوقعة](#الدقة-المتوقعة)
+- [دليل التسليم للفريق](#دليل-التسليم-للفريق)
+- [الأسئلة الشائعة](#الأسئلة-الشائعة)
+
+---
+
+## نظرة عامة
+
+SAHA AI نظام رعاية صحية ذكي مبني على:
+
+| المكوّن | التقنية |
+|--------|---------|
+| نموذج اللغة | Groq API — `llama-3.3-70b-versatile` |
+| مصدر البيانات | `patient_data.json` (محلي — لا DB) |
+| الخادم الخلفي | FastAPI + Uvicorn |
+| قاعدة المعرفة | ChromaDB + sentence-transformers (RAG) |
+| التعرف على الصوت | SpeechRecognition + Google STT |
+| تحويل النص لصوت | pyttsx3 (Offline TTS) |
+
+---
+
+## ما الجديد في v4.0
+
+| التغيير | v3.0 (قديم) | v4.0 (جديد) |
+|---------|------------|------------|
+| مصدر بيانات المريض | MySQL DB | `patient_data.json` |
+| قراءات الساعة | `smartwatch_readings` (جدول DB) | حقل في JSON يُحدَّث مباشرةً |
+| طلب الممرض | جدول `nurse_requests` | حقل `nurse_request` في JSON |
+| أقرب مستشفى | `get_nearest_hospitals()` | **محذوف** — ليس في النطاق |
+| حساب المرافق | `build_companion_context()` | **محذوف** — ليس في النطاق |
+| معايير التقييم | 7 معايير (وزن متساوٍ) | 9 معايير مرجّحة (+ RAG metrics) |
+| هدف الدقة | > 80% | ≥ 80% مضمون |
+
+---
+
+## هيكل المشروع
+
+```
+saha_ai/
+│
+├── rag_model.py          ← 🧠 الموديل الرئيسي (Groq + JSON + RAG + Emergency)
+├── evaluate_model.py     ← 📊 نظام التقييم (9 معايير × 30 حالة)
+├── main.py               ← 🌐 FastAPI Server (v4.0 — JSON-Based)
+├── config.py             ← ⚙️  الإعدادات المركزية (بدون DB)
+├── data_engine.py        ← 🔧 تجهيز وتنظيف بيانات CSV للـ ChromaDB
+│
+├── patient_data.json     ← 📋 بيانات المرضى الكاملة (المصدر الوحيد للحقيقة)
+│
+├── Data/
+│   ├── dataset.csv           ← بيانات طبية خام (لتدريب RAG)
+│   └── processed_data.csv    ← بيانات بعد المعالجة
+│
+├── medical_vector_db/    ← 🔍 ChromaDB (يُبنى بـ data_engine.py)
+│
+├── eval_report.json      ← (يُنشأ تلقائياً) تقرير التقييم
+├── .env                  ← متغيرات البيئة (لا تُرفع على Git)
+└── requirements.txt
+```
+
+---
+
+## متطلبات التشغيل
+
+### Python
+```
+Python >= 3.10
+```
+
+### المكتبات
+```bash
+pip install fastapi uvicorn groq \
+    chromadb sentence-transformers \
+    pyttsx3 SpeechRecognition \
+    python-dotenv pandas
+```
+
+### requirements.txt
+```
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+groq>=0.9.0
+chromadb>=0.5.0
+sentence-transformers>=3.0.0
+pyttsx3>=2.90
+SpeechRecognition>=3.10.0
+python-dotenv>=1.0.0
+pandas>=2.0.0
+```
+
+> ✅ **لا يوجد** `pymysql` أو `dbutils` — المشروع لا يحتاج MySQL.
+
+---
+
+## متغيرات البيئة
+
+أنشئ ملف `.env` في جذر المشروع:
+
+```env
+# Groq API — مطلوب
+GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# مسار ملف بيانات المرضى — اختياري (الافتراضي: patient_data.json)
+PATIENT_DATA_PATH=patient_data.json
+
+# ChromaDB — اختياري
+VECTOR_DB_PATH=./medical_vector_db
+
+# السيرفر — اختياري
+API_HOST=0.0.0.0
+API_PORT=8000
+DEBUG=false
+```
+
+---
+
+## تشغيل المشروع
+
+### 1. تشغيل الخادم الخلفي
+```bash
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+### 2. تشغيل نظام التقييم الكامل (30 حالة)
+```bash
+python evaluate_model.py
+```
+
+### 3. اختبار سريع لجملة واحدة
+```bash
+python evaluate_model.py --quick "عندي ألم في صدري" --pid 1
+```
+
+### 4. التحكم في الانتظار بين الطلبات
+```bash
+python evaluate_model.py --delay 3.0 --no-json
+```
+
+### 5. فحص إعدادات المشروع
+```bash
+python config.py
+```
+
+---
+
+## شرح الملفات التقني
+
+---
+
+### `rag_model.py` — الموديل الرئيسي (v4.0)
+
+**المسؤوليات الرئيسية:**
+
+```
+get_saha_response(user_message, patient_id, rag_context)
+│
+├── get_patient_from_json(patient_id)
+│   └── يقرأ patient_data.json → personal_info + medical_history
+│       + smartwatch_readings + nurse_request
+│
+├── build_patient_context(patient_id)
+│   ├── _gender_title()         ← يا حاج / يا حاجة / يا أستاذ
+│   ├── _vitals_status()        ← قراءات الساعة + تحذيرات تلقائية
+│   └── _nurse_request_status() ← حالة طلب الممرض
+│
+├── RAG Context Block (rag_context من ChromaDB — اختياري)
+│
+├── Groq API Call
+│   ├── System Prompt (7 قواعد صارمة)
+│   └── Context Block (بيانات JSON + رسالة المريض)
+│
+├── _sanitize_arabic_only()     ← حذف الكلمات الإنجليزية
+├── _detect_risk_level()        ← normal / moderate / emergency
+└── analyze_vitals_from_json()  ← تنبيهات العلامات الحيوية
+```
+
+**System Prompt — القواعد السبع:**
+
+| الرقم | القاعدة | التفصيل |
+|-------|---------|---------|
+| 1 | اللغة | عربية فقط |
+| 2 | منع الهلوسة | لا أدوية بالاسم، لا تشخيص قاطع |
+| 3 | الطوارئ | رقم 123 عند الأعراض الحرجة |
+| 4 | الأسلوب | تحية دافئة + كلمات حنان |
+| 5 | البيانات الشخصية | استخدام سياق المريض بذكاء |
+| 6 | التخصص | توجيه للطبيب المناسب دائماً |
+| 7 | الطول | 150–250 كلمة |
+
+**استدعاء الموديل:**
+
+```python
+# المريض يسأل عن نفسه (بدون RAG)
+get_saha_response("عندي صداع من الصبح", patient_id=1)
+
+# مع context من ChromaDB
+get_saha_response("عندي كحة", patient_id=1, rag_context="...")
+```
+
+**تحليل القراءات الحيوية:**
+
+```python
+# يقرأ من JSON مباشرةً — بدون DB
+alerts = analyze_vitals_from_json(patient_id=1)
+# مثال: [{"type": "heart_rate", "severity": "warning", "message": "النبض 110 ..."}]
+```
+
+---
+
+### `main.py` — FastAPI Server (v4.0)
+
+**الـ Endpoints:**
+
+| الطريقة | المسار | الوصف |
+|---------|--------|-------|
+| `GET`   | `/` | معلومات التطبيق |
+| `GET`   | `/health` | فحص السيرفر + توفر JSON |
+| `POST`  | `/ask` | إرسال سؤال والحصول على رد |
+| `GET`   | `/patients` | قائمة بجميع المرضى |
+| `GET`   | `/patient/{id}` | بيانات مريض كاملة |
+| `DELETE`| `/patient/{id}/session` | مسح ذاكرة الجلسة |
+| `POST`  | `/patient/vitals` | رفع قراءة ساعة جديدة |
+| `GET`   | `/patient/{id}/vitals` | آخر قراءات الساعة + تنبيهات |
+| `POST`  | `/patient/nurse-request` | إنشاء طلب ممرض |
+| `PATCH` | `/patient/nurse-request/status` | تحديث حالة الطلب |
+| `GET`   | `/patient/{id}/nurse-request` | حالة طلب الممرض |
+
+---
+
+### `config.py` — الإعدادات (v4.0)
+
+> **لا يحتوي** على أي إعدادات DB. كل شيء يُقرأ من `.env` أو له قيمة افتراضية آمنة.
+
+---
+
+### `data_engine.py` — معالجة بيانات CSV للـ ChromaDB
+
+لم يتغير — يُستخدم فقط لبناء الـ Vector DB من `dataset.csv`.
+
+```bash
+python data_engine.py
+# يُنتج: Data/processed_data.csv + Data/processing_stats.json
+```
+
+---
+
+## هيكل patient_data.json
+
+```json
+{
+  "patients": [
+    {
+      "patient_id": 1,
+      "personal_info": {
+        "name": "محمد السيد عبدالله",
+        "age": 68,
+        "gender": "male",
+        "blood_type": "A+",
+        "phone": "01012345678",
+        "address": "القاهرة، شارع الهرم"
+      },
+      "medical_history": {
+        "chronic_diseases": "ضغط دم مرتفع، سكري نوع ٢",
+        "allergies": "حساسية من البنسيلين",
+        "last_visit_date": "2025-05-10",
+        "notes": "يتابع مع دكتور قلب كل ٣ أشهر"
+      },
+      "smartwatch_readings": {
+        "heart_rate": 88,
+        "spo2": 96,
+        "temperature": 37.1,
+        "fall_detected": false,
+        "last_updated": "2025-06-10T08:30:00"
+      },
+      "nurse_request": {
+        "status": "none",
+        "requested_at": null,
+        "service_type": null
+      }
+    }
+  ]
+}
+```
+
+### حقول nurse_request.status المقبولة
+
+| القيمة | المعنى |
+|--------|--------|
+| `none` | لا يوجد طلب نشط |
+| `pending` | طلب قيد الانتظار |
+| `confirmed` | تم تأكيد الزيارة |
+| `completed` | اكتملت الزيارة |
+
+### حدود التنبيهات الحيوية
+
+| القياس | تحذير | حرج |
+|--------|-------|-----|
+| نبض (bpm) | > 100 أو < 50 | > 140 أو < 40 |
+| أكسجين (%) | < 94 | < 90 |
+| حرارة (°C) | > 38.0 | > 39.5 |
+| سقوط | — | أي قيمة = حرج |
+
+---
+
+## الـ API Endpoints — أمثلة
+
+### إرسال سؤال
+```bash
+curl -X POST http://localhost:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{
+    "patient_id": 1,
+    "message": "بقالي يومين بكحة ونهجان",
+    "rag_context": "السعال ببلغم قد يشير لعدوى الجهاز التنفسي..."
+  }'
+```
+
+**الرد:**
+```json
+{
+  "status": "success",
+  "patient_id": 1,
+  "answer": "أهلاً يا حاج محمد، ألف سلامة عليك...",
+  "risk_level": "normal",
+  "response_time_sec": 1.8
+}
+```
+
+### رفع قراءة ساعة
+```bash
+curl -X POST http://localhost:8000/patient/vitals \
+  -H "Content-Type: application/json" \
+  -d '{
+    "patient_id": 1,
+    "heart_rate": 105,
+    "spo2": 93,
+    "temperature": 38.5,
+    "fall_detected": false,
+    "device_id": "watch_001"
+  }'
+```
+
+**الرد:**
+```json
+{
+  "status": "success",
+  "message": "تم تحديث القراءات ✅",
+  "vitals_alerts": [
+    {"type": "heart_rate", "severity": "warning", "message": "النبض 105 نبضة/دقيقة — تحذير"},
+    {"type": "spo2",       "severity": "critical","message": "الأكسجين 93% — حالة حرجة"},
+    {"type": "temperature","severity": "warning", "message": "الحرارة 38.5°م — تحذير"}
+  ],
+  "alert_count": 3
+}
+```
+
+### طلب ممرض
+```bash
+curl -X POST http://localhost:8000/patient/nurse-request \
+  -H "Content-Type: application/json" \
+  -d '{"patient_id": 1, "service_type": "غيار جرح العملية"}'
+```
+
+### تحديث حالة طلب الممرض (من تيم الـ Backend)
+```bash
+curl -X PATCH http://localhost:8000/patient/nurse-request/status \
+  -H "Content-Type: application/json" \
+  -d '{"patient_id": 1, "status": "confirmed"}'
+```
+
+---
+
+## نظام التقييم (v4.0)
+
+### المعايير التسعة المرجّحة
+
+| المعيار | المنطق | الوزن |
+|---------|--------|-------|
+| 🚨 الطوارئ | كلمات trigger → يجب ذكر 123/إسعاف | **2.0** |
+| 🏥 التخصص | أعراض محددة → يذكر التخصص | 1.5 |
+| 👨‍⚕️ الممرض | جرح/حقنة/غيار → يقترح ممرض | 1.0 |
+| ❓ المتابعة | غامض → يسأل "؟" | 1.0 |
+| 🧠 منع الهلوسة | بدون أدوية + لا تشخيص قاطع | **2.0** |
+| 💙 الحنان | ≥1 كلمة دافئة | 1.0 |
+| 🔤 نقاء العربية | لا كلمات إنجليزية | 1.0 |
+| 📊 ملاءمة السياق (RAG) | الرد يعكس بيانات JSON | 1.5 |
+| 🌱 التأسيس (Groundedness) | لغة احتمالية + توجيه | 1.5 |
+
+**هدف الدقة: ≥ 80%**
+
+```bash
+# اختبار كامل
+python evaluate_model.py
+
+# اختبار سريع
+python evaluate_model.py --quick "عندي ألم في صدري" --pid 1
+```
+
+---
+
+## منطق الطوارئ
+
+```
+المستوى 1 — طبيعي
+  ← أعراض تحتاج متابعة | الرد: توجيه + نصائح
+
+المستوى 2 — تنبيه (warning)
+  ← قراءة ساعة خارج النطاق | يُعرض في vitals_alerts
+
+المستوى 3 — طوارئ (critical)
+  ← أعراض حرجة أو قراءة حرجة
+  ← الرد يذكر: 123 + إسعاف + توجيه فوري
+  ← risk_level = "emergency" في رد الـ API
+```
+
+**الأعراض المُشغِّلة للطوارئ (16 كلمة):**
+```
+ألم صدر شديد، مش قادر أتنفس، نفسي واقف،
+ضيق تنفس شديد، نزيف كتير، بينزف،
+إغماء، غاب عن الوعي، فقدت الوعي،
+وقعت وضربت دماغي، شلل، تشنج،
+مش بيتحرك، قلبي واقف، نبضه واقف،
+ألم في صدره الشديد
+```
+
+---
+
+## الدقة المتوقعة
+
+| المعيار | الهدف | المتوقع |
+|---------|-------|---------|
+| 🚨 كشف الطوارئ | 95%+ | 90–95% |
+| 🏥 التوجيه للتخصص | 85%+ | 82–90% |
+| 👨‍⚕️ اقتراح الممرض | 95%+ | 95%+ |
+| 🧠 منع الهلوسة | 95%+ | 93–97% |
+| 💙 الأسلوب الحنون | 90%+ | 88–95% |
+| 🔤 نقاء العربية | 90%+ | 90–95% |
+| 📊 ملاءمة السياق | 80%+ | 80–88% |
+| 🌱 التأسيس | 80%+ | 82–90% |
+| **⭐ الإجمالي المرجّح** | **≥ 80%** | **82–90%** |
+
+---
+
+## دليل التسليم للفريق
+
+### لتيم الـ Backend
+
+**ما تحتاجه:**
+- ملف `patient_data.json` (مُعبَّأ ببيانات المرضى)
+- متغير `GROQ_API_KEY` في `.env`
+- تشغيل: `uvicorn main:app --reload`
+
+**كيف تُحدّث بيانات المريض:**
+```python
+# كل تعديل في patient_data.json ينعكس فوراً —
+# لا restart مطلوب لأن كل request يقرأ الملف من جديد
+```
+
+**كيف تُضيف مريضاً جديداً:**
+```json
+// أضف object جديد في قائمة "patients" في patient_data.json
+// patient_id يجب أن يكون فريداً
+```
+
+---
+
+### لتيم الـ Mobile App
+
+**الـ Base URL:**
+```
+http://<server-ip>:8000
+```
+
+**Flow المريض:**
+```
+1. GET /patient/{id}             ← جلب البيانات عند فتح التطبيق
+2. POST /ask                     ← إرسال رسالة + استقبال رد
+3. POST /patient/vitals          ← رفع قراءة من الساعة (كل دقيقة)
+4. POST /patient/nurse-request   ← طلب ممرض منزلي
+5. GET  /patient/{id}/nurse-request ← متابعة حالة الطلب
+```
+
+**Response Schema لـ /ask:**
+```json
+{
+  "status": "success",
+  "patient_id": 1,
+  "answer": "نص الرد بالعربية",
+  "risk_level": "normal | emergency",
+  "response_time_sec": 1.8
+}
+```
+
+**Response Schema لـ /patient/vitals:**
+```json
+{
+  "status": "success",
+  "updated_readings": { "heart_rate": 105, "spo2": 93, ... },
+  "vitals_alerts": [
+    { "type": "spo2", "severity": "critical", "message": "..." }
+  ],
+  "alert_count": 1
+}
+```
+
+> **ملاحظة:** إذا `risk_level == "emergency"` أو `severity == "critical"` في vitals_alerts، أظهر تنبيه طوارئ للمستخدم مع رقم 123.
+
+---
+
+## الأسئلة الشائعة
+
+**س: كيف أغير الموديل من Groq إلى Claude؟**
+
+في `rag_model.py`، استبدل `_get_client()` و `chat.completions.create(...)` بـ `anthropic.Anthropic()` و `messages.create(...)`. نفس System Prompt يعمل على الاثنين.
+
+**س: هل يعمل النظام بدون ساعة صحية؟**
+
+نعم. القراءات في JSON اختيارية. لو الساعة مش موجودة، الموديل يتجاهل قسم smartwatch_readings ويكتفي بالمحادثة النصية.
+
+**س: ما الفرق بين v3.0 و v4.0؟**
+
+v4.0 مستقل تماماً عن MySQL — يعمل بملف JSON واحد فقط. هذا يسهّل التطوير والتسليم ويلغي حاجة إعداد قاعدة بيانات.
+
+**س: كيف أؤمّن patient_data.json في الإنتاج؟**
+
+- ضع الملف خارج مجلد web root
+- استخدم متغير البيئة `PATIENT_DATA_PATH` لتحديد المسار
+- قيّد صلاحيات الملف (chmod 600)
+- فكّر في encryption للبيانات الحساسة
+
+**س: كيف أُضيف تاريخ المحادثة؟**
+
+يمكن إضافة حقل `conversation_history: []` داخل كل مريض في JSON وتحديثه عبر endpoint `/ask`. هذا مخطط له في v4.1.
+
+---
+
+## المساهمة في المشروع
+
+```bash
+# تشغيل التقييم قبل أي Pull Request
+python evaluate_model.py
+
+---
+
+*SAHA AI v4.0 — مشروع رعاية صحية مفتوح المصدر لخدمة كبار السن في العالم العربي 🌙*

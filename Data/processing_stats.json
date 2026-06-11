@@ -1,0 +1,39 @@
+{
+  "processing_date": "2026-06-11T17:49:21.328210",
+  "total_records": 304,
+  "chronic_diseases": 113,
+  "acute_diseases": 191,
+  "quality_stats": {
+    "mean": 15.48,
+    "min": 7,
+    "max": 29,
+    "median": 16.0
+  },
+  "specialty_distribution": {
+    "باطنة - كبد وجهاز هضمي": 119,
+    "جلدية": 53,
+    "أمراض صدرية": 38,
+    "مخ وأعصاب": 34,
+    "عظام ومفاصل": 26,
+    "عيون": 15,
+    "ممارس عام / باطنة العامة": 12,
+    "مسالك بولية": 5,
+    "أنف وأذن وحنجرة": 2
+  },
+  "top_diseases": {
+    "viral hepatitis": 44,
+    "migraine": 10,
+    "chicken pox": 10,
+    "dengue": 10,
+    "diabetes": 9,
+    "jaundice": 9,
+    "typhoid": 9,
+    "tuberculosis": 9,
+    "upper respiratory infection": 9,
+    "pneumonia": 9
+  },
+  "symptom_translation_coverage": {
+    "translated": 286,
+    "total": 304
+  }
+}
